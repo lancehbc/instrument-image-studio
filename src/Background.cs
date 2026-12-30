@@ -69,7 +69,7 @@ internal sealed class LayoutSpec {
   using(var log=new StreamWriter(new FileStream(Path.Combine(dir,"处理记录.txt"),FileMode.CreateNew),System.Text.Encoding.UTF8)){
    log.WriteLine("画布 {0}×{1}   中心 {2}% {3}%   上限 {4}% × {5}%   清理分离区域 {6}",W,H,X,Y,BoxW,BoxH,Single);
    for(int i=0;i<files.Length;i++){
-    string file=files[i],name=Path.GetFileNameWithoutExtension(file);
+    string file=files[i],name=Path.GetFileNameWithoutExtension(Pictures.Output(file));
     if(progress!=null)progress.Report((i+1)+" / "+files.Length+"   "+name);
     string dest=Path.Combine(dir,name+(Jpg?".jpg":".png"));
     string tmp=dest+"."+Guid.NewGuid()+".tmp";
@@ -110,7 +110,7 @@ partial class Studio {
   public BackgroundDialog(string[] files){
    UI.Base(this);Text="批量加背景";Size=new Size(1220,790);
    var table=UI.Grid(new float[]{-1,256},new float[]{62,50,-1,46});Controls.Add(table);
-   var bar=UI.Bar();bar.Controls.AddRange(new Control[]{UI.Header("批量加背景"),Btn("添加图片",Choose),Btn("产品文件夹",ChooseFolder),Btn("更换底图",Template),Btn("纯白底图",DefaultTemplate)});
+   var bar=UI.Bar();bar.Controls.AddRange(new Control[]{UI.Header("批量加背景"),Btn("添加图片",Choose),Btn("产品文件夹",ChooseFolder),Btn("更换底图",Template),Btn("恢复白底",DefaultTemplate)});
    table.Controls.Add(bar,0,0);
    var save=UI.Bar();save.Controls.Add(UI.B("导出全部",SaveAll,true,216));table.Controls.Add(save,1,0);
    SetupArea(table);
@@ -120,7 +120,7 @@ partial class Studio {
    format.Items.AddRange(new object[]{"PNG","JPG"});format.SelectedIndex=0;
    UI.List(names);names.Size=new Size(204,145);
    title.Width=210;title.Height=32;title.AutoSize=false;title.AutoEllipsis=true;
-   panel.Controls.AddRange(new Control[]{UI.Text("背景画布",11,true),title,UI.Row("宽度 px",width),UI.Row("高度 px",height),UI.Row("格式",format),UI.Space(6),UI.Text("放置区域",11,true),Btn("居中布局",()=>Preset(50,58,88,72)),Btn("参考图布局",()=>Preset(42,52.7m,52,58)),UI.Space(5),UI.Row("中心 X %",px),UI.Row("中心 Y %",py),UI.Row("区域宽 %",bw),UI.Row("区域高 %",bh),cleanOnly,UI.Text("产品列表",11,true),names});
+   panel.Controls.AddRange(new Control[]{UI.Text("背景画布",11,true),title,UI.Row("宽度 px",width),UI.Row("高度 px",height),UI.Row("格式",format),UI.Space(6),UI.Text("放置区域",11,true),Btn("居中避标",()=>Preset(50,58,88,72)),Btn("参考图布局",()=>Preset(42,52.7m,52,58)),UI.Space(5),UI.Row("中心 X %",px),UI.Row("中心 Y %",py),UI.Row("区域宽 %",bw),UI.Row("区域高 %",bh),cleanOnly,UI.Text("产品列表",11,true),names});
    table.Controls.Add(panel,1,1);table.SetRowSpan(panel,2);
    UI.Status(info);table.Controls.Add(info,0,3);table.SetColumnSpan(info,2);
 
@@ -136,28 +136,27 @@ partial class Studio {
   }
   void LoadTemplate(string path){
    try{
-    using(var source=new Bitmap(path,true)){
+    using(var source=Pictures.Load(path)){
      if(source.Width>10000||source.Height>10000||(long)source.Width*source.Height>32000000)throw new Exception("底图尺寸过大");
      var copy=(Bitmap)source.Clone();
      if(bg!=null)bg.Dispose();bg=copy;
      setting=true;width.Value=bg.Width;height.Value=bg.Height;setting=false;
-     title.Text=Path.GetFileName(path);
+     title.Text=Path.GetFileName(path)=="White_1000x667.png"?"纯白背景":Path.GetFileName(path);
     }
     ShowPreview();
    }catch(Exception e){info.Text=e.Message;}
   }
-  void Template(){using(var d=new OpenFileDialog{Filter="背景图片|*.jpg;*.jpeg;*.png",RestoreDirectory=true})if(d.ShowDialog()==DialogResult.OK)LoadTemplate(d.FileName);}
-  void Choose(){using(var d=new OpenFileDialog{Filter="透明产品|*.png",Multiselect=true,RestoreDirectory=true})if(d.ShowDialog()==DialogResult.OK)ImportFiles(d.FileNames);}
-  void ChooseFolder(){using(var d=new FolderBrowserDialog{Description="选择透明产品 PNG 所在文件夹",ShowNewFolderButton=false})if(d.ShowDialog()==DialogResult.OK){
-   try{ImportFiles(Directory.GetFiles(d.SelectedPath,"*.png"));}catch(Exception e){info.Text=e.Message;}
-  }}
+  void Template(){var f=Pictures.Pick(false,true);if(f!=null)LoadTemplate(f[0]);}
+  void Choose(){Pictures.Import(false,ImportFiles);}
+  void ChooseFolder(){Pictures.Import(true,ImportFiles);}
   void ImportFiles(string[] files){
    names.Items.Clear();foreach(var f in files.OrderBy(v=>v))names.Items.Add(new FileInfo(f));
-   if(files.Length>0)names.SelectedIndex=0;else{ReadSelected();info.Text="当前文件夹没有 PNG";}
+   if(files.Length>0)names.SelectedIndex=0;else{ReadSelected();info.Text="当前文件夹没有支持的图片";}
   }
+  bool opaque;
   void ReadSelected(){
    if(fg!=null)fg.Dispose();fg=null;
-   try{if(names.SelectedIndex>=0)fg=LayoutSpec.Read(((FileInfo)names.SelectedItem).FullName,cleanOnly.Checked);ShowPreview();}
+   try{if(names.SelectedIndex>=0){var p=new Product(((FileInfo)names.SelectedItem).FullName,cleanOnly.Checked);opaque=p.opaque;fg=p.Render(0,0);}ShowPreview();}
    catch(Exception e){Swap(preview,null);info.Text=e.Message;}
   }
   LayoutSpec Settings(){return new LayoutSpec{W=(int)width.Value,H=(int)height.Value,X=(double)px.Value,Y=(double)py.Value,BoxW=(double)bw.Value,BoxH=(double)bh.Value,Jpg=format.SelectedIndex==1,Single=cleanOnly.Checked};}
@@ -165,10 +164,10 @@ partial class Studio {
    if(setting||bg==null)return;UpdateHint();
    try{
     var opt=Settings();
-    if(fg==null){Swap(preview,opt.Compose(bg,null));info.Text="请选择透明产品 PNG，或导入整个文件夹。";return;}
+    if(fg==null){Swap(preview,opt.Compose(bg,null));info.Text="选择产品图片或文件夹。替换原背景前，请先抠图。";return;}
     Swap(preview,opt.Compose(bg,fg));
     var r=opt.Place(fg.Size);
-    info.Text=String.Format("共 {0} 张    成品 {1} × {2} px    产品 {3} × {4} px    左 {5} px    上 {6} px",names.Items.Count,opt.W,opt.H,r.Width,r.Height,r.X,r.Y);
+    info.Text=String.Format("共 {0} 张    成品 {1} × {2} px    产品 {3} × {4} px    左 {5} px    上 {6} px",names.Items.Count,opt.W,opt.H,r.Width,r.Height,r.X,r.Y)+(opaque?"   原图含底色，换底前请先抠图":"");
    }catch(Exception e){Swap(preview,null);info.Text=e.Message;}
   }
   async void SaveAll(){
@@ -190,7 +189,3 @@ partial class Studio {
   }
  }
 }
-
-
-
-

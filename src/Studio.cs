@@ -41,10 +41,10 @@ partial class Studio:Form {
  }
  void RefreshSoon(){timer.Stop();timer.Start();}
  void ResetOne(){if(current!=null){edits.Remove(current.file);OpenCurrent();}}
- void Pick(){using(var d=new OpenFileDialog{Filter="透明图片|*.png",Multiselect=true,RestoreDirectory=true})if(d.ShowDialog()==DialogResult.OK)Import(d.FileNames);}
- void Folder(){using(var d=new FolderBrowserDialog{Description="选择 PNG 文件夹（仅本层）",ShowNewFolderButton=false})if(d.ShowDialog()==DialogResult.OK)Import(Directory.GetFiles(d.SelectedPath,"*.png"));}
+ void Pick(){Pictures.Import(false,Import);}
+ void Folder(){Pictures.Import(true,Import);}
  void Import(string[] names){
-  if(names.Length==0){status.Text="没有 PNG";return;}
+  if(names.Length==0){status.Text="没有支持的图片";return;}
   generation++;empty.Hide();comparison.Show();list.Items.Clear();edits.Clear();list.DisplayMember="Name";
   foreach(var name in names.OrderBy(n=>n))list.Items.Add(new FileInfo(name));
   list.SelectedIndex=0;
@@ -56,7 +56,7 @@ partial class Studio:Form {
   try{
    string f=((FileInfo)list.SelectedItem).FullName;
    var a=new Product(f,clean.Checked);
-   using(var im=new Bitmap(f))Swap(left,new Bitmap(im));
+   using(var im=Pictures.Load(f))Swap(left,new Bitmap(im));
    deg.Value=(decimal)Rotation(a);current=a;Preview();
   }catch(Exception ex){status.Text=ex.Message;}
  }
@@ -64,7 +64,7 @@ partial class Studio:Form {
   if(current==null)return;
   try{
    var a=current;var pic=a.Render(Rotation(a),(int)pad.Value);Swap(right,pic);
-   status.Text=String.Format("{0}/{1}     {2} × {3} px    {4}    去除分离像素 {5}",list.SelectedIndex+1,list.Items.Count,pic.Width,pic.Height,edits.ContainsKey(a.file)?"手动":!auto.Checked?"仅裁切":a.valid?"已拟合探杆":"待确认，暂不旋转",a.removed);
+   status.Text=String.Format("{0}/{1}     {2} × {3} px    {4}    去除分离像素 {5}",list.SelectedIndex+1,list.Items.Count,pic.Width,pic.Height,edits.ContainsKey(a.file)?"手动":!auto.Checked?"仅裁切":a.opaque?"原图无透明区域，可先抠图":a.valid?"已拟合探杆":"待确认，暂不旋转",a.removed);
   }catch(Exception ex){Swap(right,null);status.Text=ex.Message;}
  }
  static void Square(Bitmap im,string dir,string name,int side,int pct){
@@ -97,10 +97,10 @@ partial class Studio:Form {
       double d;bool manual=edits.TryGetValue(f.FullName,out d);
       string note=await Task.Run(()=>{
        var a=new Product(f.FullName,isolate);
-       double rot=manual?d:vertical?a.Auto:0;bool check=vertical&&!manual&&!a.valid;
+       double rot=manual?d:vertical?a.Auto:0;bool check=vertical&&!manual&&!a.valid&&!a.opaque;
        using(var im=a.Render(rot,margin)){
-        Product.Save(im,Path.Combine(dir,check?"待确认":"透明母版",f.Name));
-        if(extra&&!check)Square(im,dir,f.Name,side,pct);
+        Product.Save(im,Path.Combine(dir,check?"待确认":"透明母版",Pictures.Output(f.Name)));
+        if(extra&&!check)Square(im,dir,Pictures.Output(f.Name),side,pct);
        }
        return (check?"待确认":"完成")+"  "+rot.ToString("F4")+"°  分离像素清理 "+a.removed;
       });
@@ -124,13 +124,3 @@ partial class Studio:Form {
   Application.Run(s);
  }
 }
-
-
-
-
-
-
-
-
-
-

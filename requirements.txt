@@ -7,3 +7,5 @@ packaging==26.4
 pillow==13.0.0
 protobuf==7.37.1
 sympy==1.14.0
+
+pillow-heif==1.9.0

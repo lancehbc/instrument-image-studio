@@ -1,4 +1,4 @@
-import cv2, numpy as np, math
+﻿import cv2, numpy as np, math
 from PIL import Image
 
 def component(a,threshold):
@@ -58,4 +58,3 @@ def finish(im,pad=2):
         p=trim(np.clip(f+.5,0,255).astype('uint8'))
     residual,valid=axis(p)
     return Image.fromarray(np.pad(p,((pad,pad),(pad,pad),(0,0)))),angle,residual,ok and valid and abs(residual)<.3
-

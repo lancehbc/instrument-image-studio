@@ -7,6 +7,7 @@ import onnxruntime as ort
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'src'))
 from finish import finish
+from pictures import images,load_image
 MODELS={'birefnet-general':'7a35a0141cbbc80de11d9c9a28f52697',
         'birefnet-hrsod':'c017ade5de8a50ff0fd74d790d268dda',
         'isnet-general-use':'fc16ebd8b0c10d971d3513d564d01e29'}
@@ -92,6 +93,17 @@ def assess(img,mask):
 def batch(files,out):
     out.mkdir(parents=True,exist_ok=False)
     best={}
+    used=set()
+    outputs={}
+    errors={}
+    for f in files:
+        name=f.stem+'.png'
+        i=1
+        while name.casefold() in used:
+            i+=1
+            name=f.stem+' ('+str(i)+').png'
+        used.add(name.casefold())
+        outputs[f]=name
     pending=list(files)
     with (out/'逐次检测.csv').open('w',encoding='utf-8-sig',newline='') as log:
         writer=csv.writer(log)
@@ -104,8 +116,13 @@ def batch(files,out):
             next_round=[]
             for i,f in enumerate(pending):
                 try:
-                    with Image.open(f) as original:
-                        if original.mode not in ('RGB','RGBA'):raise ValueError('仅支持 RGB/RGBA')
+                    try:
+                        original=load_image(f)
+                    except Exception as err:
+                        errors[f]='无法读取图片 '+str(err)[:160]
+                        writer.writerow([f.name,name,'','',errors[f]])
+                        continue
+                    with original:
                         img=original.convert('RGB')
                     try:
                         if session is None:session=load(name,gpu)
@@ -133,43 +150,47 @@ def batch(files,out):
             pending=next_round
     ok=review=failed=0
     with (out/'结果.csv').open('w',encoding='utf-8-sig',newline='') as log:
-        writer=csv.writer(log);writer.writerow(['原图','选用模型','评分','状态','问题','旋转角','复测角'])
+        writer=csv.writer(log);writer.writerow(['原图','选用模型','评分','状态','问题','旋转角','复测角','输出文件'])
         for f in files:
             if f not in best:
-                writer.writerow([f.name,'','','失败','无有效蒙版','','']);failed+=1;continue
+                writer.writerow([f.name,'','','失败',errors.get(f,'无有效蒙版，详见逐次检测.csv'),'','','']);failed+=1;continue
             score,name,issues,blob=best[f]
 
-            alpha=Image.fromarray(cv2.imdecode(blob,cv2.IMREAD_GRAYSCALE))
-            with Image.open(f) as source:
-                im=source.convert('RGBA')
-                a=alpha.resize(im.size,Image.Resampling.BICUBIC)
-                if 'A' in source.getbands():
-                    a=Image.fromarray(np.minimum(np.asarray(a),np.asarray(source.getchannel('A'))))
-                im.putalpha(a)
-                try:
-                    im,angle,residual,aligned=finish(im)
-                except ValueError as err:
-                    writer.writerow([f.name,name,score,'失败',str(err),'',''])
-                    failed+=1
-                    continue
-                if not aligned:issues=issues+['轴线需复核']
-                label='待确认' if issues else '透明PNG'
-                folder=out/label
-                folder.mkdir(exist_ok=True)
-                target=folder/f.name
-                with target.open('xb') as dest:
-                    im.save(dest,format='PNG',icc_profile=source.info.get('icc_profile'),dpi=source.info.get('dpi',(96,96)),compress_level=2)
-            writer.writerow([f.name,name,score,label,'、'.join(issues),round(angle,4),round(residual,4)])
+            try:
+                alpha=Image.fromarray(cv2.imdecode(blob,cv2.IMREAD_GRAYSCALE))
+                with load_image(f) as source:
+                    im=source.convert('RGBA')
+                    a=alpha.resize(im.size,Image.Resampling.BICUBIC)
+                    if 'A' in source.getbands():
+                        a=Image.fromarray(np.minimum(np.asarray(a),np.asarray(source.getchannel('A'))))
+                    im.putalpha(a)
+                    try:
+                        im,angle,residual,aligned=finish(im)
+                    except ValueError as err:
+                        writer.writerow([f.name,name,score,'失败',str(err),'','',''])
+                        failed+=1
+                        continue
+                    if not aligned:issues=issues+['轴线需复核']
+                    label='待确认' if issues else '透明PNG'
+                    folder=out/label
+                    folder.mkdir(exist_ok=True)
+                    target=folder/outputs[f]
+                    with target.open('xb') as dest:
+                        im.save(dest,format='PNG',icc_profile=source.info.get('icc_profile'),dpi=source.info.get('dpi',(96,96)),compress_level=2)
+            except (ValueError,OSError,TypeError) as err:
+                writer.writerow([f.name,name,score,'失败',str(err),'','',''])
+                failed+=1
+                continue
+            writer.writerow([f.name,name,score,label,'、'.join(issues),round(angle,4),round(residual,4),outputs[f]])
             if issues:review+=1
             else:ok+=1
     print(f'自动通过 {ok} 张，待确认 {review} 张，失败 {failed} 张',flush=True)
+    if errors:print(f'自动通过 {ok} 张，待确认 {review} 张，失败 {failed} 张。'+next(iter(errors.values()))[:110],flush=True)
     return failed
 if __name__=='__main__':
     folder=Path(sys.argv[1])
-    files=sorted(folder.glob('*.png'))
-    if not files:sys.exit('目录中没有 PNG')
-    out=ROOT/'本地抠图'/time.strftime('%Y%m%d_%H%M%S')
+    files=images(folder) if folder.is_dir() else [Path(x) for x in folder.read_text('utf-8-sig').splitlines()]
+    if not files:sys.exit('目录中没有支持的图片')
+    out=ROOT/'本地抠图'/(time.strftime('%Y%m%d_%H%M%S')+'_'+str(time.time_ns()%1000000000))
     print(out,flush=True)
     sys.exit(1 if batch(files,out) else 0)
-
-

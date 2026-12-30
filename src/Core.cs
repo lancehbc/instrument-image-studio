@@ -8,7 +8,7 @@ using System.Runtime.InteropServices;
 class Product {
  public int w,h,l,r,t,b,removed,largestRemoved,rows;
  public double angle,error,span;
- public bool valid;
+ public bool valid,opaque;
  public byte[] p;
  public float dpi;
  public string file;
@@ -24,7 +24,7 @@ class Product {
  }
  public Product(string path,bool clean){
   file=path;
-  using(var im=new Bitmap(path)){
+  using(var im=Pictures.Load(path)){
    w=im.Width;h=im.Height;dpi=im.HorizontalResolution;
    if((long)w*h>50000000)throw new Exception("超过 5000 万像素");
    p=Pixels(im,true,null);
@@ -44,7 +44,7 @@ class Product {
    }
    if(count>max){largestRemoved=max;max=count;best=id;}else largestRemoved=Math.Max(count,largestRemoved);
   }
-  if(max==0||max==n)throw new Exception("需要含透明背景的非空 PNG");
+  if(max==0)throw new Exception("图片完全透明");opaque=max==n;
   l=w;r=-1;t=h;b=-1;
   for(int i=0;i<n;i++){
    if(ids[i]==0)continue;
@@ -52,7 +52,7 @@ class Product {
    int x=i%w,y=i/w;
    l=Math.Min(l,x);r=Math.Max(r,x);t=Math.Min(t,y);b=Math.Max(b,y);
   }
-  Fit();
+  if(!opaque)Fit();
  }
  void Fit(){
   int H=b-t+1;
@@ -130,4 +130,3 @@ class Product {
  }
  public double Auto {get{return valid&&Math.Abs(angle)>.05?angle:0;}}
 }
-

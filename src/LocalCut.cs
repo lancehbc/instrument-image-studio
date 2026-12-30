@@ -5,21 +5,29 @@ using System.Windows.Forms;
 using System.Diagnostics;
 using System.Threading.Tasks;
 partial class Studio {
- void LocalCut(){
-  string folder;
-  using(var d=new FolderBrowserDialog{Description="选择已旋转、表头朝上的仪表 PNG 文件夹。清除分离像素并紧裁，四边各留 2 px。",ShowNewFolderButton=false}){
-   if(d.ShowDialog()!=DialogResult.OK)return;
-   folder=d.SelectedPath;
-  }
-  LocalRun(folder);
+ void BrowsePhotos(){var f=Pictures.Pick(false);if(f!=null)DropPhotos(f);}
+ void LocalCut(){var f=Pictures.Pick(true);if(f!=null)DropPhotos(f);}
+ void DropPhotos(string[] paths){
+  try{
+   var files=ImageDropZone.Expand(paths);
+   if(files.Length==0){localStatus.Text="未找到支持的图片。请检查文件格式或文件夹第一层。";return;}
+   LocalRun(null,files);
+  }catch(Exception e){localStatus.Text=e.Message;}
  }
- async void LocalRun(string folder){
+ async void LocalRun(string folder,string[] selected=null){
+  string manifest=null;
   localProgress.Value=0; lastLocal=null;var root=AppDomain.CurrentDomain.BaseDirectory;
   Enabled=false;
   try{
-   if(!File.Exists(Path.Combine(Root,@"runtime\Scripts\python.exe")))throw new Exception("请按 README.md 说明运行 setup.ps1 初始化环境。");
+   Directory.CreateDirectory(Path.Combine(root,"temp"));
+   if(selected!=null){
+    manifest=Path.Combine(root,"temp",Guid.NewGuid()+".txt");
+    File.WriteAllLines(manifest,selected,Encoding.UTF8);
+   }
+   if(!File.Exists(Path.Combine(root,@"runtime\Scripts\python.exe"))||!File.Exists(Path.Combine(root,@"models\isnet-general-use.onnx")))
+    throw new Exception("本地抠图需要先运行 setup.ps1，详见 README.md。");
    var info=new ProcessStartInfo(Path.Combine(root,@"runtime\Scripts\python.exe"),
-    "-B -I -u -X utf8 src\\segment.py \""+folder.TrimEnd('\\')+"\\.\""){
+    "-B -I -u -X utf8 src\\segment.py \""+(manifest??(folder.TrimEnd('\\')+"\\."))+"\""){
     WorkingDirectory=root,CreateNoWindow=true,UseShellExecute=false,RedirectStandardOutput=true,
     RedirectStandardError=true,StandardOutputEncoding=Encoding.UTF8,StandardErrorEncoding=Encoding.UTF8
    };
@@ -35,12 +43,10 @@ partial class Studio {
     await Task.Run(()=>job.WaitForExit());
     string error=await errors;
     if(job.ExitCode!=0&&error.Length>0)throw new Exception(error.Substring(Math.Max(0,error.Length-600)));
+    if(job.ExitCode!=0&&dir==null)throw new Exception("未生成结果，请检查图片和模型。");
    }
    localProgress.Value=100;lastLocal=dir; MessageBox.Show(last+"\n"+dir+"\n请检查待确认图片和结果.csv。","本地抠图并摆正");
-  }catch(Exception ex){localStatus.Text="本地抠图并摆正异常";MessageBox.Show(ex.Message,"本地抠图并摆正");}
-  finally{Enabled=true;}
+  }catch(Exception ex){localStatus.Text="处理失败  "+ex.Message;MessageBox.Show(ex.Message,"本地抠图并摆正");}
+  finally{Enabled=true;if(manifest!=null)File.Delete(manifest);}
  }
 }
-
-
-

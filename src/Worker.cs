@@ -14,7 +14,7 @@ class Worker {
    Check(Regex.IsMatch(args[3],@"\A[\p{L}0-9_-]{1,64}\z"));
    string src=Path.Combine(root,"AI输入",args[3]);
    string dest=Path.Combine(root,"AI输出",args[2]);Check(!Directory.Exists(dest));
-   var files=Directory.GetFiles(src,"*.png").OrderBy(v=>v).ToArray();Check(files.Length>0);
+   var files=Pictures.Files(src).OrderBy(v=>v).ToArray();Check(files.Length>0);
    if(args[1]=="orient"){Orient.Run(src,dest,null);}
    else if(args[1]=="background"){
     var nums=args.Skip(4).Take(6).Select(v=>double.Parse(v,CultureInfo.InvariantCulture)).ToArray();
@@ -25,7 +25,7 @@ class Worker {
     int pad=int.Parse(args[11]);Check(pad>=0&&pad<=200);Directory.CreateDirectory(dest);
     using(var log=new StreamWriter(Path.Combine(dest,"处理记录.txt"))){
      foreach(var f in files){
-      try{var p=new Product(f,true);using(var result=p.Render(p.Auto,pad))Product.Save(result,Path.Combine(dest,p.valid?"透明母版":"待确认",Path.GetFileName(f)));}
+      try{var p=new Product(f,true);using(var result=p.Render(p.Auto,pad))Product.Save(result,Path.Combine(dest,p.valid?"透明母版":"待确认",Pictures.Output(f)));}
       catch(Exception ex){log.WriteLine(Path.GetFileName(f)+" "+ex.Message);}
      }
     }

@@ -29,7 +29,7 @@ partial class Studio {
   }
   rail.Controls.Add(UI.Space(36));
   var open=UI.B("打开工作目录",()=>OpenDir(Root),false,156);rail.Controls.Add(open);
-  var foot=UI.Text("   本地处理    ·    2.0",9,false,44);foot.Width=150;rail.Controls.Add(foot);
+  var foot=UI.Text("   本地处理    ·    2.1",9,false,44);foot.Width=150;rail.Controls.Add(foot);
   editor=BuildEditor();work.Controls.Add(editor);
   navigation[2].Selected=true;Shown+=(s,e)=>navigation[2].Focus();
   FormClosing+=(s,e)=>{
@@ -77,17 +77,22 @@ partial class Studio {
   }
   var tip=UI.Text("在左图的探杆上依次点两处，即可手动摆正。");tip.Dock=DockStyle.Fill;tip.TextAlign=ContentAlignment.MiddleCenter;
   boxes.Controls.Add(tip,0,2);boxes.SetColumnSpan(tip,2);
-  empty=new Panel{Dock=DockStyle.Fill,BackColor=UI.Paper};canvas.Controls.Add(empty);empty.BringToFront();
-  empty.Paint+=(s,e)=>{
-   int x=empty.Width/2,y=empty.Height/2-76;UI.Empty(e.Graphics,x,y);
-   using(var h=UI.FontOf(16,true))TextRenderer.DrawText(e.Graphics,"拖入透明 PNG",h,new Rectangle(0,y+52,empty.Width,40),UI.Ink,TextFormatFlags.HorizontalCenter);
-   TextRenderer.DrawText(e.Graphics,"按探杆方向摆正，自动裁去多余透明边缘",UI.Default,new Rectangle(0,y+96,empty.Width,34),UI.Muted,TextFormatFlags.HorizontalCenter);
+  empty=new Panel{Dock=DockStyle.Fill,BackColor=UI.Paper,Padding=new Padding(22)};
+  canvas.Controls.Add(empty);empty.BringToFront();
+  var baseGrid=UI.Grid(new float[]{-1},new float[]{-1,43});
+  baseGrid.BackColor=Color.White;
+  Action<string[]> dropped=paths=>{
+   try{Import(ImageDropZone.Expand(paths));}
+   catch(Exception ex){status.Text=ex.Message;}
   };
-  var add=UI.B("选择图片",Pick,true,126);empty.Controls.Add(add);
-  empty.Resize+=(s,e)=>{add.Location=new Point((empty.Width-126)/2,empty.Height/2+61);empty.Invalidate();};
-  foreach(Control drop in new Control[]{empty,left,right,canvas,list}){
+  baseGrid.Controls.Add(new ImageDropZone(Pick,dropped,"松开即可预览裁切效果"),0,0);
+  var guide=UI.Text("自动裁去透明边缘并摆正探杆。需要去除原背景时，请先使用本地抠图。");
+  guide.Dock=DockStyle.Fill;baseGrid.Controls.Add(guide,0,1);
+  empty.Controls.Add(baseGrid);
+  baseGrid.Padding=new Padding(24);
+  foreach(Control drop in new Control[]{left,right,canvas,list}){
    drop.AllowDrop=true;drop.DragEnter+=(s,e)=>{if(e.Data.GetDataPresent(DataFormats.FileDrop))e.Effect=DragDropEffects.Copy;};
-   drop.DragDrop+=(s,e)=>{try{Import(((string[])e.Data.GetData(DataFormats.FileDrop)).SelectMany(x=>Directory.Exists(x)?Directory.GetFiles(x,"*.png"):new[]{x}).Where(x=>x.EndsWith(".png",StringComparison.OrdinalIgnoreCase)).Distinct().ToArray());}catch(Exception ex){status.Text=ex.Message;}};
+   drop.DragDrop+=(s,e)=>dropped((string[])e.Data.GetData(DataFormats.FileDrop));
   }
   UI.Status(status);status.Text="原图只读    ·    导出时保留原始像素尺度";t.Controls.Add(status,0,2);t.SetColumnSpan(status,2);
   return t;
@@ -95,12 +100,13 @@ partial class Studio {
  Form BuildLocal(){
   var f=new Form();UI.Base(f);
   var layout=UI.Grid(new float[]{-1},new float[]{62,-1,52});f.Controls.Add(layout);
-  var bar=UI.Bar();bar.Controls.AddRange(new Control[]{UI.Header("本地抠图"),UI.B("选择文件夹并处理",LocalCut,true),Btn("打开结果目录",()=>OpenDir(Path.Combine(Root,"本地抠图")))});
+  var bar=UI.Bar();bar.Controls.AddRange(new Control[]{UI.Header("本地抠图"),UI.B("选择图片",BrowsePhotos,true),Btn("导入文件夹",LocalCut),Btn("打开结果目录",()=>OpenDir(Path.Combine(Root,"本地抠图")))});
   layout.Controls.Add(bar,0,0);
-  var panel=UI.Stack(30);panel.Margin=new Padding(24);
-  var heading=UI.Text("从原始照片到透明成品",15,true,48);heading.Width=620;
-  var help=UI.Text("选择表头朝上的仪表 PNG。横放的图片请先用「方向校正」。",10,false,42);help.Width=660;
-  var explain=UI.Text("先用 IS-Net 检查主体、探杆和尖端。检测异常时，依次尝试两种 BiRefNet 模型。\\n完成后自动摆正，清理游离像素，四周各留 2 px。异常结果单独放入「待确认」。".Replace("\\n","\n"),10,false,66);explain.Width=680;
+  var panel=UI.Grid(new float[]{-1},new float[]{-1,43,36,7,66});
+  panel.Margin=new Padding(22);panel.Padding=new Padding(24);panel.BackColor=Color.White;
+  panel.Controls.Add(new ImageDropZone(BrowsePhotos,DropPhotos,"松开即可开始抠图"),0,0);
+  var help=UI.Text("自动抠图、摆正并紧裁，输出透明 PNG。横放的仪表建议先做方向校正。",10,false,40);
+  help.Dock=DockStyle.Fill;panel.Controls.Add(help,0,1);
   var take=UI.B("查看透明成品",()=>{
     string dir=Path.Combine(lastLocal??"","透明PNG");
     if(lastLocal==null||!Directory.Exists(dir)){localStatus.Text="请先完成一批本地抠图。";return;}
@@ -118,13 +124,15 @@ partial class Studio {
    if(dir==null){localStatus.Text="还没有已旋转的图片。";return;}
    LocalRun(dir);
   },false,180);bar.Controls.Add(previous);
-  panel.Controls.AddRange(new Control[]{heading,help,explain,UI.Space(24),UI.Text("处理进度",11,true),localStatus,progress,UI.Space(28),actions});
+  localStatus.Dock=DockStyle.Fill;localStatus.AutoEllipsis=true;
+  progress.Dock=DockStyle.Fill;progress.Margin=new Padding(2,0,2,1);
+  actions.Margin=new Padding(0,14,0,0);
+  panel.Controls.Add(localStatus,0,2);panel.Controls.Add(progress,0,3);panel.Controls.Add(actions,0,4);
   layout.Controls.Add(panel,0,1);
-  var msg=UI.Text("    仅处理文件夹第一层    ·    不联网");UI.Status(msg);layout.Controls.Add(msg,0,2);
+  var msg=UI.Text("    仅处理文件夹第一层    ·    原图保留    ·    本机离线处理");UI.Status(msg);layout.Controls.Add(msg,0,2);
   return f;
  }
  ProgressBar localProgress;
  string lastLocal;
- Label localStatus=new Label{AutoSize=false,Size=new Size(650,60),ForeColor=UI.Blue,Text="等待选择文件夹",TextAlign=ContentAlignment.MiddleLeft};
+ Label localStatus=new Label{AutoSize=false,Size=new Size(650,60),ForeColor=UI.Blue,Text="等待导入图片",TextAlign=ContentAlignment.MiddleLeft};
 }
-

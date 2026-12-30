@@ -94,7 +94,7 @@ static class Orient {
  public static string Root {get{return Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"抠图前导出");}}
  public static string NewDir(){return Path.Combine(Root,DateTime.Now.ToString("yyyyMMdd_HHmmss_fff"));}
  public static string Process(string file,string dir){
-  byte[] bytes=File.ReadAllBytes(file);string note;int angle;
+  byte[] bytes=Pictures.Photo(file);string note;int angle;
   using(var input=new MemoryStream(bytes))
   using(var im=new Bitmap(input)){
    if(im.RawFormat.Guid!=ImageFormat.Png.Guid||bytes[24]!=8||(bytes[25]!=2&&bytes[25]!=6)||Chunks(bytes).Any(z=>Tag(z)=="acTL"||Tag(z)=="eXIf"||Tag(z)=="tRNS")){
@@ -102,7 +102,10 @@ static class Orient {
    }else angle=Detect(im,out note);
    string folder=Path.Combine(dir,angle<0?"待确认":"已旋转");
    Directory.CreateDirectory(folder);
-   string path=Path.Combine(folder,Path.GetFileName(file));
+   string path=Path.Combine(folder,Pictures.Output(file));
+   string basePath=path;
+   for(int serial=2;File.Exists(path);serial++)
+    path=Path.Combine(folder,Path.GetFileNameWithoutExtension(basePath)+" ("+serial+").png");
    string tmp=path+"."+Guid.NewGuid()+".tmp";
    try{SavePhoto(im,bytes,tmp,angle);File.Move(tmp,path);}
    finally{if(File.Exists(tmp))File.Delete(tmp);}
@@ -110,8 +113,11 @@ static class Orient {
   return (angle<0?"待确认":"完成")+"\t"+angle+"\t"+note;
  }
  public static string Run(string folder,string dir,IProgress<string> progress){
-  var files=Directory.GetFiles(folder,"*.png").OrderBy(v=>v).ToArray();
-  if(files.Length==0)return "所选文件夹没有 PNG";
+  return Run(Pictures.Files(folder),dir,progress);
+ }
+ public static bool Standard(byte[] raw){return !Chunks(raw).Any(z=>Tag(z)=="acTL"||Tag(z)=="eXIf"||Tag(z)=="tRNS");}
+ public static string Run(string[] files,string dir,IProgress<string> progress){
+  if(files.Length==0)return "所选文件夹没有支持的图片";
   int done=0,review=0,failed=0;
   Directory.CreateDirectory(dir);
   using(var log=new StreamWriter(new FileStream(Path.Combine(dir,"记录.tsv"),FileMode.CreateNew),Encoding.UTF8)){
@@ -128,5 +134,3 @@ static class Orient {
   return String.Format("完成 {0}   待确认 {1}   失败 {2}\n{3}",done,review,failed,dir);
  }
 }
-
-

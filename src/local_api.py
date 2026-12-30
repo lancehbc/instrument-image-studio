@@ -1,8 +1,10 @@
-import os,sys,json,secrets,queue,threading,subprocess,re,math,socket
+﻿import os,sys,json,secrets,queue,threading,subprocess,re,math,socket
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 
 ROOT=Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(ROOT/'src'))
+from pictures import images
 IN=ROOT/'AI输入'
 OUT=ROOT/'AI输出'
 jobs={}
@@ -14,7 +16,7 @@ def inputs(name):
     if not isinstance(name,str) or re.fullmatch(r'[\w-]{1,64}',name) is None:raise ValueError()
     d=IN/name
     if not all(plain(p) for p in [IN,OUT,d]) or not d.is_dir():raise ValueError()
-    files=list(d.glob('*.png'))
+    files=images(d)
     if not 1<=len(files)<=500 or any(not plain(p) or not p.is_file() for p in files):raise ValueError()
     return files
 def options(data):
@@ -56,7 +58,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get('Origin') or self.headers.get('Host')!='127.0.0.1:'+str(self.server.server_port) or not secrets.compare_digest(self.headers.get('Authorization','').encode(),('Bearer '+key).encode()):
             return self.reply(403,{'error':'forbidden'})
         if self.command=='GET':
-            if self.path=='/v1/health':return self.reply(200,{'version':'2.0','actions':['orient','cutout','trim','background']})
+            if self.path=='/v1/health':return self.reply(200,{'version':'2.1','actions':['orient','cutout','trim','background']})
             if self.path.startswith('/v1/jobs/') and self.path[9:] in jobs:return self.reply(200,jobs[self.path[9:]].copy())
         elif self.path=='/v1/jobs':
             try:
@@ -92,4 +94,3 @@ if __name__=='__main__':
         sys.stdin.readline()
         server.shutdown()
         todo.join()
-
